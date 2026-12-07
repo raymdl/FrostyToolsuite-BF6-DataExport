@@ -360,15 +360,162 @@ namespace FrostySdk.IO
                         classType = ClassTypes[inst.ClassRef];
                     }
 
-                    Pad(classType.Alignment);
+                    if (i >= dataOffsets.Count)
+                    {
+                        throw new InvalidDataException(
+                            $"RIFF EBX instance has no recorded data offset. " +
+                            $"InstanceGroupIndex={i}, DataOffsetCount={dataOffsets.Count}");
+                    }
+
+                    long classPos = dataStartOffset + dataOffsets[i];
+                    Position = classPos;
 
                     Guid instanceGuid = Guid.Empty;
                     if (inst.IsExported)
                     {
-                        instanceGuid = ReadGuid();
+                        Position = classPos - 16;
+                    instanceGuid = ReadGuid();
                     }
 
-                    long classPos = Position;
+                    // Diagnostic guard for BF6 RIFF assets that resolve an instance-table
+                    // entry to a generated struct instead of an EBX instance class.
+                    // Do not silently skip this: the following operations require instance
+                    // identity, and continuing could produce misleading XML.
+                    Type runtimeType = obj.GetType();
+                    MethodInfo setInstanceGuidMethod = runtimeType.GetMethod(
+                        "SetInstanceGuid",
+                        BindingFlags.Public | BindingFlags.Instance);
+                    PropertyInfo instanceGuidProperty = runtimeType.GetProperty(
+                        "__InstanceGuid",
+                        BindingFlags.Public | BindingFlags.Instance);
+
+                    if (setInstanceGuidMethod == null || instanceGuidProperty == null)
+                    {
+                        Guid typeGuid = inst.ClassRef < classGuids.Count
+                            ? classGuids[inst.ClassRef]
+                            : Guid.Empty;
+
+                        // Dump the live SharedTypeDescriptor hierarchy and fields. This lets
+                        // us compare what BF6 says the type is at runtime with what BF6SDK.dll
+                        // generated for the same TypeInfo GUID.
+                        System.Text.StringBuilder descriptorDump = new System.Text.StringBuilder();
+                        try
+                        {
+                            EbxClass walkClass = classType;
+                            HashSet<int> seenClassIndexes = new HashSet<int>();
+
+                            for (int depth = 0;
+                                 depth < 16 && seenClassIndexes.Add(walkClass.Index);
+                                 depth++)
+                            {
+                                EbxSharedTypeDescriptors descriptorSource =
+                                    (walkClass.SecondSize == 1 && patchStd != null)
+                                        ? patchStd
+                                        : std;
+
+                                if (descriptorSource == null)
+                                {
+                                    descriptorDump.Append("DescriptorSource=null;");
+                                    break;
+                                }
+
+                                Guid walkGuid = descriptorSource.GetGuid(walkClass) ?? Guid.Empty;
+
+                                descriptorDump.AppendFormat(
+                                    " Class[{0}]:Guid={1},Index={2},NameHash=0x{3:X8}," +
+                                    "Flags=0x{4:X4},Type={5},Category={6},Alignment={7}," +
+                                    "Size={8},FieldIndex={9},FieldCount={10},SecondSize={11};",
+                                    depth,
+                                    walkGuid,
+                                    walkClass.Index,
+                                    walkClass.NameHash,
+                                    walkClass.Type,
+                                    walkClass.DebugType,
+                                    walkClass.DebugCategory,
+                                    walkClass.Alignment,
+                                    walkClass.Size,
+                                    walkClass.FieldIndex,
+                                    walkClass.FieldCount,
+                                    walkClass.SecondSize);
+
+                                EbxClass? parentClass = null;
+
+                                for (int fieldIndex = 0;
+                                     fieldIndex < walkClass.FieldCount;
+                                     fieldIndex++)
+                                {
+                                    EbxField? fieldValue =
+                                        descriptorSource.GetField(walkClass.FieldIndex + fieldIndex);
+
+                                    if (!fieldValue.HasValue)
+                                    {
+                                        descriptorDump.AppendFormat(
+                                            " Field[{0}]=missing;",
+                                            fieldIndex);
+                                        continue;
+                                    }
+
+                                    EbxField field = fieldValue.Value;
+                                    Guid targetGuid =
+                                        descriptorSource.GetGuid(field.ClassRef) ?? Guid.Empty;
+
+                                    descriptorDump.AppendFormat(
+                                        " Field[{0}]:NameHash=0x{1:X8},Flags=0x{2:X4}," +
+                                        "Type={3},Category={4},Offset={5},ClassRef={6}," +
+                                        "TargetGuid={7};",
+                                        fieldIndex,
+                                        field.NameHash,
+                                        field.Type,
+                                        field.DebugType,
+                                        field.DebugCategory,
+                                        field.DataOffset,
+                                        field.ClassRef,
+                                        targetGuid);
+
+                                    if (field.DebugType == EbxFieldType.Inherited &&
+                                        !parentClass.HasValue)
+                                    {
+                                        parentClass =
+                                            descriptorSource.GetClass(field.ClassRef);
+                                    }
+                                }
+
+                                if (!parentClass.HasValue)
+                                {
+                                    break;
+                                }
+
+                                walkClass = parentClass.Value;
+                            }
+                        }
+                        catch (Exception descriptorException)
+                        {
+                            descriptorDump.Append(
+                                " DescriptorDumpError=" +
+                                descriptorException.GetType().FullName +
+                                ":" +
+                                descriptorException.Message);
+                        }
+
+                        throw new InvalidDataException(
+                            $"RIFF EBX instance type has no instance identity API. " +
+                            $"InstanceGroupIndex={i}, " +
+                            $"InstanceWithinGroup={j}, " +
+                            $"ObjectIndex={index}, " +
+                            $"ClassRef={inst.ClassRef}, " +
+                            $"TypeGuid={typeGuid}, " +
+                            $"RuntimeType={runtimeType.FullName}, " +
+                            $"ClassName={classType.Name}, " +
+                            $"ClassFlags=0x{classType.Type:X4}, " +
+                            $"DebugType={classType.DebugType}, " +
+                            $"DebugCategory={classType.DebugCategory}, " +
+                            $"Alignment={classType.Alignment}, " +
+                            $"Size={classType.Size}, " +
+                            $"IsExported={inst.IsExported}, " +
+                            $"HasSetInstanceGuid={setInstanceGuidMethod != null}, " +
+                            $"HasInstanceGuidProperty={instanceGuidProperty != null}, " +
+                            $"DescriptorDump={descriptorDump}");
+                    }
 
                     obj.SetInstanceGuid(new AssetClassGuid(instanceGuid, index++));
 
@@ -376,7 +523,11 @@ namespace FrostySdk.IO
 
                     try
                     {
-                        ReadClass(classType, obj, Position);
+                        ReadClass(classType, obj, classPos);
+                    }
+                    catch (InvalidDataException)
+                    {
+                        throw;
                     }
                     catch
                     {
@@ -509,11 +660,117 @@ namespace FrostySdk.IO
                         if (fieldProp != null) { PushXmlOffset($"_{fieldProp.Name}"); }
 						long arrayPos = Position;
                         int arrayOffset = ReadInt();
-                        Position += arrayOffset - 8;
+                        uint arrayOffsetHigh = ReadUInt();
+                        Position -= 4;
+                        uint resolvedArrayOffset = checked((uint)(Position - 4 - dataStartOffset + arrayOffset));
+                        bool isEmptyArray = arrayOffset == 0 || resolvedArrayOffset == arraysOffset + 0x10;
+                        int arrayIndex = isEmptyArray
+                            ? -1
+                            : arrays.FindIndex(a => a.Offset == resolvedArrayOffset);
 
-                        int count = ReadInt();
+                        if (!isEmptyArray && arrayIndex < 0)
+                        {
+                            uint? nearestLowerOffset = null;
+                            uint? nearestUpperOffset = null;
+                            uint fieldDataOffset = checked((uint)(arrayPos - dataStartOffset));
+                            uint? nearestLowerPointerOffset = null;
+                            uint? nearestUpperPointerOffset = null;
+                            uint objectStartOffset = checked((uint)(startOffset - dataStartOffset));
+                            uint? nearestLowerObjectOffset = null;
+                            uint? nearestUpperObjectOffset = null;
+                            foreach (EbxArray candidate in arrays)
+                            {
+                                if (candidate.Offset < resolvedArrayOffset &&
+                                    (!nearestLowerOffset.HasValue || candidate.Offset > nearestLowerOffset.Value))
+                                {
+                                    nearestLowerOffset = candidate.Offset;
+                                }
+                                else if (candidate.Offset > resolvedArrayOffset &&
+                                    (!nearestUpperOffset.HasValue || candidate.Offset < nearestUpperOffset.Value))
+                                {
+                                    nearestUpperOffset = candidate.Offset;
+                                }
+                            }
+                            foreach (uint candidate in pointerOffsets)
+                            {
+                                if (candidate < fieldDataOffset &&
+                                    (!nearestLowerPointerOffset.HasValue || candidate > nearestLowerPointerOffset.Value))
+                                {
+                                    nearestLowerPointerOffset = candidate;
+                                }
+                                else if (candidate > fieldDataOffset &&
+                                    (!nearestUpperPointerOffset.HasValue || candidate < nearestUpperPointerOffset.Value))
+                                {
+                                    nearestUpperPointerOffset = candidate;
+                                }
+                            }
+                            foreach (uint candidate in dataOffsets)
+                            {
+                                if (candidate < objectStartOffset &&
+                                    (!nearestLowerObjectOffset.HasValue || candidate > nearestLowerObjectOffset.Value))
+                                {
+                                    nearestLowerObjectOffset = candidate;
+                                }
+                                else if (candidate > objectStartOffset &&
+                                    (!nearestUpperObjectOffset.HasValue || candidate < nearestUpperObjectOffset.Value))
+                                {
+                                    nearestUpperObjectOffset = candidate;
+                                }
+                            }
 
-                        for (int i = 0; i < count; i++)
+                            throw new InvalidDataException(
+                                $"RIFF EBX array reference was not found. " +
+                                $"ClassIndex={classType.Index}, " +
+                                $"ClassNameHash=0x{classType.NameHash:X8}, " +
+                                $"FieldNameHash=0x{fieldType.NameHash:X8}, " +
+                                $"FieldOffset={fieldType.DataOffset}, " +
+                                $"RelativeArrayOffset={arrayOffset}, " +
+                                $"RelativeArrayOffsetHigh=0x{arrayOffsetHigh:X8}, " +
+                                $"ResolvedArrayOffset={resolvedArrayOffset}, " +
+                                $"ObjectStartOffset={objectStartOffset}, " +
+                                $"IsRecordedObjectOffset={dataOffsets.Contains(objectStartOffset)}, " +
+                                $"NearestLowerObjectOffset={nearestLowerObjectOffset?.ToString() ?? "none"}, " +
+                                $"NearestUpperObjectOffset={nearestUpperObjectOffset?.ToString() ?? "none"}, " +
+                                $"FieldDataOffset={fieldDataOffset}, " +
+                                $"IsPointerFixup={pointerOffsets.Contains(fieldDataOffset)}, " +
+                                $"IsImportFixup={importOffsets.Contains(fieldDataOffset)}, " +
+                                $"IsResourceRefFixup={resourceRefOffsets.Contains(fieldDataOffset)}, " +
+                                $"IsTypeInfoFixup={typeInfoOffsets.Contains(fieldDataOffset)}, " +
+                                $"DecodedImportIndex={((arrayOffset & 1) == 1 ? (arrayOffset >> 1).ToString() : "none")}, " +
+                                $"ImportCount={imports.Count}, " +
+                                $"NearestLowerPointerOffset={nearestLowerPointerOffset?.ToString() ?? "none"}, " +
+                                $"NearestUpperPointerOffset={nearestUpperPointerOffset?.ToString() ?? "none"}, " +
+                                $"ArraysDataOffset={arraysOffset}, " +
+                                $"BoxedValuesDataOffset={boxedValuesOffset}, " +
+                                $"StringsDataOffset={stringsOffset - dataStartOffset}, " +
+                                $"ArrayTableCount={arrays.Count}, " +
+                                $"NearestLowerOffset={nearestLowerOffset?.ToString() ?? "none"}, " +
+                                $"NearestUpperOffset={nearestUpperOffset?.ToString() ?? "none"}");
+                        }
+
+                        EbxArray array = isEmptyArray
+                            ? new EbxArray { Offset = resolvedArrayOffset, Count = 0 }
+                            : arrays[arrayIndex];
+                        uint count = array.Count;
+                        Position = dataStartOffset + array.Offset;
+
+                        // Corrupt or mismatched descriptor metadata can interpret unrelated
+                        // bytes as an array header. Fail closed instead of spending minutes
+                        // iterating a fabricated element count and producing misleading data.
+                        const uint MaxReasonableArrayElements = 100000;
+                        if (count > MaxReasonableArrayElements)
+                        {
+                            throw new InvalidDataException(
+                                $"RIFF EBX array count is invalid. " +
+                                $"ClassIndex={classType.Index}, " +
+                                $"ClassNameHash=0x{classType.NameHash:X8}, " +
+                                $"FieldNameHash=0x{fieldType.NameHash:X8}, " +
+                                $"FieldOffset={fieldType.DataOffset}, " +
+                                $"ArrayOffset={array.Offset}, " +
+                                $"Count={count}");
+                        }
+
+                        for (uint i = 0; i < count; i++)
                         {
                             if (fieldProp != null) { PushXmlOffset($"_{i}"); }
 							object value = ReadField(classType, fieldType.DebugType, fieldType.ClassRef, (attr != null));
