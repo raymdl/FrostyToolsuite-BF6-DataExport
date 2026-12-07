@@ -1,5 +1,9 @@
 🇬🇧 ENGLISH | [🇷🇺 РУССКИЙ](README_RU.md)
 
+# BATTLEFIELD 6 DATA EXPORT
+
+This branch (`bf6-local`) is [HarGabt's `battlefield6` branch](https://github.com/HarGabt/FrostyToolsuite/tree/battlefield6) plus changes for reading and exporting Battlefield 6 data. Setup, commands and limits are in **[BF6_SETUP.md](BF6_SETUP.md)**. The rest of this page is HarGabt's original README.
+
 # FORK NOTE
 
 This fork of Frosty Tool Suite 1.0.7 is based on [selphea's fork of 1.0.7](https://github.com/selphea/FrostyToolsuite) and is aimed at bringing some of the features from 1.0.6.x and [Veilguard fork](https://github.com/J-Lyt/FrostyToolsuite) if possible, along with keeping NFS Unbound's SDK file up-to-date. This fork serves as an opportunity to mod newer games Frosty Tool Suite 1.0.6.3 doesn't support and will be discontinued in favour of an upcoming 2.0.0 version of Tool Suite, which as of now is still a WIP, and which has no estimated time of release.
