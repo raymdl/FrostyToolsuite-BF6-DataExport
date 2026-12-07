@@ -82,6 +82,9 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\Plugins\MeshSetPlugin\Resources\MeshSet.cs">
+      <Link>MeshSet.cs</Link>
+    </Compile>
     <Compile Include="ProfileCreator.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
