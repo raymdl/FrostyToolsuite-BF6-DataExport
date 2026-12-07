@@ -1654,6 +1654,17 @@ namespace Frosty.Core.Sdk
                 {
                     DbObject classObj = classMapping[theClass.NameHash];
 
+                    bool isBattlefield6 = ProfilesLibrary.IsLoaded(ProfileVersion.Battlefield6);
+                    if (isBattlefield6)
+                    {
+                        // BF6 executable TypeInfo can disagree with SharedTypeDescriptors.
+                        // Keep the recovered name, but use the live descriptor for class semantics.
+                        classObj.SetValue("type", (int)theClass.DebugType);
+                        classObj.SetValue("flags", (int)theClass.Type);
+                        classObj.SetValue("alignment", (int)theClass.Alignment);
+                        classObj.SetValue("runtimeSize", (int)theClass.Size);
+                    }
+
                     if (mapping.ContainsKey(classObj.GetValue("name", "")))
                     {
                         mapping.Remove(classObj.GetValue("name", ""));
@@ -1690,6 +1701,52 @@ namespace Frosty.Core.Sdk
                     {
                         EbxField field = std.GetField(theClass.FieldIndex + j).Value;
                         field.Name = hashToFieldMapping.ContainsKey(field.NameHash) ? hashToFieldMapping[field.NameHash] : "";
+
+                        bool isBf6Array = isBattlefield6
+                            && field.DebugCategory == EbxFieldCategory.ArrayType;
+                        EbxFieldType normalizedFieldType = isBf6Array
+                            ? EbxFieldType.Array
+                            : field.DebugType;
+                        ushort normalizedFieldFlags = isBf6Array
+                            ? (ushort)((int)EbxFieldType.Array << 4)
+                            : field.Type;
+
+                        string descriptorBaseType = "";
+                        if (isBattlefield6
+                            && field.ClassRef != ushort.MaxValue
+                            && (field.DebugType == EbxFieldType.Pointer
+                                || field.DebugType == EbxFieldType.Struct
+                                || field.DebugType == EbxFieldType.Enum
+                                || field.DebugType == EbxFieldType.Delegate
+                                || field.DebugType == EbxFieldType.Function
+                                || field.DebugType == EbxFieldType.Interface))
+                        {
+                            EbxClass? referencedClass = std.GetClass(field.ClassRef);
+                            if (referencedClass.HasValue
+                                && classMapping.ContainsKey(referencedClass.Value.NameHash))
+                            {
+                                descriptorBaseType = classMapping[referencedClass.Value.NameHash]
+                                    .GetValue("name", "");
+                            }
+                        }
+
+                        if (isBattlefield6 && field.DebugType == EbxFieldType.Inherited)
+                        {
+                            if (field.ClassRef != ushort.MaxValue)
+                            {
+                                EbxClass? parentDescriptor = std.GetClass(field.ClassRef);
+                                if (parentDescriptor.HasValue
+                                    && classMapping.ContainsKey(parentDescriptor.Value.NameHash))
+                                {
+                                    DbObject parentClassObj = classMapping[parentDescriptor.Value.NameHash];
+                                    classObj.SetValue("parent", parentClassObj.GetValue("name", ""));
+                                }
+                            }
+
+                            m_fieldMappings[ebxClass.Name].Add(field);
+                            continue;
+                        }
+
                         bool isFound = false;
 
                         foreach (DbObject fieldObj in fieldObjs)
@@ -1697,14 +1754,39 @@ namespace Frosty.Core.Sdk
                             uint nameHash = (uint)fieldObj.GetValue<int>("nameHash");
                             if (nameHash == field.NameHash)
                             {
-                                fieldObj.SetValue("type", field.Type);
+                                if (isBattlefield6)
+                                {
+                                    fieldObj.SetValue("type", (int)normalizedFieldType);
+                                    fieldObj.SetValue("flags", (int)normalizedFieldFlags);
+
+                                    if (isBf6Array)
+                                    {
+                                        fieldObj.SetValue("arrayFlags", (int)field.Type);
+                                        fieldObj.SetValue("baseType", descriptorBaseType);
+                                    }
+                                    else if (normalizedFieldType == EbxFieldType.Pointer
+                                        || normalizedFieldType == EbxFieldType.Struct
+                                        || normalizedFieldType == EbxFieldType.Enum)
+                                    {
+                                        fieldObj.SetValue("baseType", descriptorBaseType);
+                                    }
+                                }
+                                else
+                                {
+                                    fieldObj.SetValue("type", field.Type);
+                                }
+
                                 fieldObj.SetValue("offset", field.DataOffset);
                                 fieldObj.SetValue("value", (int)field.DataOffset);
-                                if (field.DebugType == EbxFieldType.Array && field.ClassRef != ushort.MaxValue)
+
+                                if (!isBattlefield6
+                                    && field.DebugType == EbxFieldType.Array
+                                    && field.ClassRef != ushort.MaxValue)
                                 {
                                     Guid arrayGuid = std.GetGuid(theClass.Index + (short)field.ClassRef).Value;
                                     fieldObj.SetValue("guid", arrayGuid);
                                 }
+
                                 newFieldObjs.Add(fieldObj);
                                 isFound = true;
                                 break;
@@ -1717,13 +1799,40 @@ namespace Frosty.Core.Sdk
                             uint inheritedHash = (ProfilesLibrary.DataVersion == (int)ProfileVersion.PlantsVsZombiesBattleforNeighborville) ? 0xc4cfb854 : 0xb95a6ae7;
                             if (field.NameHash != inheritedHash)
                             {
-                                field.Name = (field.Name != "") ? field.Name : "Unknown_" + field.NameHash.ToString("x8");
+                                field.Name = (field.Name != "")
+                                    ? field.Name
+                                    : (isBattlefield6
+                                        ? "Field_" + field.NameHash.ToString("x8")
+                                        : "Unknown_" + field.NameHash.ToString("x8"));
 
                                 DbObject newField = DbObject.CreateObject();
                                 newField.SetValue("name", field.Name);
                                 newField.SetValue("nameHash", (int)field.NameHash);
-                                newField.SetValue("type", field.Type);
-                                newField.SetValue("flags", (ushort)0);
+
+                                if (isBattlefield6)
+                                {
+                                    newField.SetValue("type", (int)normalizedFieldType);
+                                    newField.SetValue("flags", (int)normalizedFieldFlags);
+                                    newField.SetValue("index", j);
+
+                                    if (isBf6Array)
+                                    {
+                                        newField.SetValue("arrayFlags", (int)field.Type);
+                                        newField.SetValue("baseType", descriptorBaseType);
+                                    }
+                                    else if (normalizedFieldType == EbxFieldType.Pointer
+                                        || normalizedFieldType == EbxFieldType.Struct
+                                        || normalizedFieldType == EbxFieldType.Enum)
+                                    {
+                                        newField.SetValue("baseType", descriptorBaseType);
+                                    }
+                                }
+                                else
+                                {
+                                    newField.SetValue("type", field.Type);
+                                    newField.SetValue("flags", (ushort)0);
+                                }
+
                                 newField.SetValue("offset", field.DataOffset);
                                 newField.SetValue("value", (int)field.DataOffset);
                                 newFieldObjs.Add(newField);
@@ -1958,7 +2067,11 @@ namespace Frosty.Core.Sdk
 
                     if (ProfilesLibrary.DataVersion != (int)ProfileVersion.Anthem)
                     {
-                        fieldObj.AddValue("offset", offset);
+                        fieldObj.AddValue(
+                            "offset",
+                            ProfilesLibrary.IsLoaded(ProfileVersion.Battlefield6)
+                                ? (int)field.DataOffset
+                                : offset);
                     }
 
                     fieldObj.SetValue("index", origField.GetValue<int>("index") + fieldIndex);
@@ -2012,7 +2125,7 @@ namespace Frosty.Core.Sdk
             pobj.SetValue("flags", (int)pclass.Type);
 
             pobj.SetValue("size", offset);
-            if (ProfilesLibrary.IsLoaded(ProfileVersion.Anthem))
+            if (ProfilesLibrary.IsLoaded(ProfileVersion.Anthem, ProfileVersion.Battlefield6))
             {
                 pobj.SetValue("size", pclass.Size);
             }
