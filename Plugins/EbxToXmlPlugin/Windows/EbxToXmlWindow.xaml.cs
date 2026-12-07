@@ -91,21 +91,35 @@ namespace EbxToXmlPlugin.Windows
 
         private void LoadFolders()
         {
-            HashSet<string> uniqueFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // First collect unique leaf paths. Many EBX assets share the same folder,
+            // so building parent paths from unique leaves avoids a large amount of
+            // repeated string allocation during window startup.
+            HashSet<string> leafFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (EbxAssetEntry entry in App.AssetManager.EnumerateEbx())
             {
-                string[] pathParts = entry.Path.Split('/');
-                if (pathParts.Length > 0 && !string.IsNullOrEmpty(pathParts[0]))
-                {
-                    uniqueFolders.Add(pathParts[0]);
-                }
+                if (string.IsNullOrWhiteSpace(entry.Path))
+                    continue;
+
+                string normalizedPath = entry.Path.Replace('\\', '/').Trim('/');
+                if (!string.IsNullOrWhiteSpace(normalizedPath))
+                    leafFolders.Add(normalizedPath);
             }
 
-            foreach (string folder in uniqueFolders.OrderBy(f => f))
+            HashSet<string> uniqueFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (string leafFolder in leafFolders)
             {
-                Folders.Add(new FolderItem { Name = folder, IsSelected = false });
+                string[] pathParts = leafFolder.Split('/');
+
+                // Add every parent path so any nested folder can be selected.
+                // Selecting a parent folder exports all descendants recursively.
+                for (int i = 1; i <= pathParts.Length; i++)
+                    uniqueFolders.Add(string.Join("/", pathParts.Take(i)));
             }
+
+            foreach (string folder in uniqueFolders.OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+                Folders.Add(new FolderItem { Name = folder, IsSelected = false });
 
             foldersView = new CollectionViewSource { Source = Folders };
             foldersView.Filter += FoldersView_Filter;
@@ -196,7 +210,46 @@ namespace EbxToXmlPlugin.Windows
 
         public HashSet<string> GetSelectedFolders()
         {
-            return new HashSet<string>(Folders.Where(f => f.IsSelected).Select(f => f.Name.ToLower()));
+            return new HashSet<string>(
+                Folders
+                    .Where(f => f.IsSelected)
+                    .Select(f => f.Name.Replace('\\', '/').Trim('/')),
+                StringComparer.OrdinalIgnoreCase);
+        }
+
+
+        public HashSet<string> GetExcludedFolderNames()
+        {
+            return ParseExclusionRules(false);
+        }
+
+        public HashSet<string> GetExcludedPaths()
+        {
+            return ParseExclusionRules(true);
+        }
+
+        private HashSet<string> ParseExclusionRules(bool returnPaths)
+        {
+            HashSet<string> rules = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (excludeRulesTextBox == null || string.IsNullOrWhiteSpace(excludeRulesTextBox.Text))
+                return rules;
+
+            string[] rawRules = excludeRulesTextBox.Text.Split(
+                new[] { "\r\n", "\n", "\r", ";" },
+                StringSplitOptions.RemoveEmptyEntries);
+
+            foreach (string rawRule in rawRules)
+            {
+                string rule = rawRule.Trim().Replace('\\', '/').Trim('/');
+                if (string.IsNullOrWhiteSpace(rule))
+                    continue;
+
+                bool isPath = rule.IndexOf('/') >= 0;
+                if (isPath == returnPaths)
+                    rules.Add(rule);
+            }
+
+            return rules;
         }
     }
 }

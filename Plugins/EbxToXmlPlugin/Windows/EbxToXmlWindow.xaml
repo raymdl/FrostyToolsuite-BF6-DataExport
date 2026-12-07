@@ -7,7 +7,7 @@
         xmlns:ctrl="clr-namespace:Frosty.Controls;assembly=FrostyControls"
         xmlns:core="clr-namespace:Frosty.Core.Controls;assembly=FrostyCore"
         mc:Ignorable="d"
-        Title="Export Ebx to Xml" Height="500" Width="400" ResizeMode="NoResize" FrostyLoaded="FrostyDockableWindow_FrostyLoaded" WindowStartupLocation="CenterScreen">
+        Title="Export Ebx to Xml" Height="610" Width="470" ResizeMode="NoResize" FrostyLoaded="FrostyDockableWindow_FrostyLoaded" WindowStartupLocation="CenterScreen">
 
     <Window.Resources>
         <ResourceDictionary>
@@ -24,65 +24,76 @@
             <RowDefinition Height="38"/>
         </Grid.RowDefinitions>
 
-        <!-- Warning message -->
         <Border Grid.Row="0" Background="{StaticResource ListBackground}" Padding="8" BorderBrush="White" BorderThickness="1" Margin="5">
-            <TextBlock Text="⚠ This will export all Ebx files from the game to disk. This process can take a considerable amount of time."
+            <TextBlock Text="⚠ This will export Ebx files from the game to disk. This process can take a considerable amount of time."
                        TextWrapping="Wrap" Foreground="White" HorizontalAlignment="Center"/>
         </Border>
 
-        <!-- Main content -->
         <Grid x:Name="PageOne" Grid.Row="1" Visibility="Visible" Background="{StaticResource ListBackground}" Margin="10">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
-                <RowDefinition/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- Export as YAML Section -->
             <StackPanel Grid.Row="0" Margin="0,0,0,10">
                 <CheckBox x:Name="exportAsYamlCheckBox" Content="Export as Yaml" Padding="4, 0, 0, 4" Foreground="White"/>
             </StackPanel>
 
-            <!-- Export Mode Section -->
             <StackPanel Grid.Row="1" Margin="0,0,0,10">
                 <RadioButton x:Name="exportAllRadio" Content="Export all folders" IsChecked="True" GroupName="ExportMode" Foreground="White" Margin="0,0,0,5" Checked="ExportMode_Changed"/>
                 <RadioButton x:Name="exportSelectedRadio" Content="Export selected folders only" GroupName="ExportMode" Foreground="White" Margin="0,0,0,5" Checked="ExportMode_Changed"/>
                 <RadioButton x:Name="skipSelectedRadio" Content="Export all except selected folders" GroupName="ExportMode" Foreground="White" Checked="ExportMode_Changed"/>
             </StackPanel>
 
-            <!-- Folder Selection Section -->
             <StackPanel Grid.Row="2">
                 <TextBlock Text="Folders:" Margin="0,0,0,5" Foreground="White" x:Name="folderLabel" Visibility="Collapsed"/>
-                <Border BorderBrush="Gray" BorderThickness="1" Height="200" x:Name="folderBorder" Visibility="Collapsed">
+                <Border BorderBrush="Gray" BorderThickness="1" Height="220" x:Name="folderBorder" Visibility="Collapsed">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="30"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
 
-                        <!-- Search Box -->
                         <TextBox x:Name="searchBox" Grid.Row="0" Margin="2" VerticalAlignment="Center"
                                  Text="Search..." Foreground="Gray" GotFocus="SearchBox_GotFocus"
                                  LostFocus="SearchBox_LostFocus" TextChanged="SearchBox_TextChanged"/>
 
-                        <!-- Folder List -->
-                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                            <ListBox x:Name="folderList" Background="{StaticResource ListBackground}"
-                                     SelectionMode="Extended" BorderThickness="0">
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <CheckBox Content="{Binding Path=Name}" IsChecked="{Binding Path=IsSelected}"
-                                                  Foreground="White" Margin="2"/>
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
-                        </ScrollViewer>
+                        <ListBox x:Name="folderList" Grid.Row="1"
+                                 Background="{StaticResource ListBackground}"
+                                 SelectionMode="Extended" BorderThickness="0"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                                 VirtualizingStackPanel.IsVirtualizing="True"
+                                 VirtualizingStackPanel.VirtualizationMode="Recycling">
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <VirtualizingStackPanel/>
+                                </ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <CheckBox Content="{Binding Path=Name}" IsChecked="{Binding Path=IsSelected}"
+                                              Foreground="White" Margin="2"/>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
                     </Grid>
                 </Border>
             </StackPanel>
+
+            <StackPanel Grid.Row="3" Margin="0,10,0,0">
+                <TextBlock Text="Optional exclusions (one per line; exclusions always win):"
+                           Foreground="White" Margin="0,0,0,3"/>
+                <TextBlock Text="A full path excludes that subtree. A single folder name excludes that name anywhere in the path."
+                           Foreground="Gray" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,5"/>
+                <TextBox x:Name="excludeRulesTextBox" Height="70" AcceptsReturn="True"
+                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                         Text="_Textures&#x0a;Art&#x0a;Skins"/>
+            </StackPanel>
         </Grid>
 
-        <!-- Buttons -->
         <Border Grid.Row="2">
             <Grid Margin="8">
                 <Button x:Name="cancelButton" Content="Cancel" HorizontalAlignment="Left" Width="75" Click="CancelButton_Click"/>
