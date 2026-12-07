@@ -94,6 +94,10 @@ arguments prints the usage lines.
   process (`Get-Process FrostyCmd`) and stop it before starting another.
 - **Check each export for unreadable objects.** Count the
   `Object could not be loaded (unknown type)` comments before trusting a file or a diff.
+- **XML numbers follow the Windows region setting.** The XML writer formats `float` and
+  `double` values with the system number format, so a system that uses decimal commas
+  writes `3,951485`. Export on a system set to a decimal point (for example English
+  (United States)) until this is fixed. It applies to the editor plugin and to FrostyCmd.
 - **Do not make the reader fall back to the type name for unknown types.** With changed
   layouts the stale SDK offsets give plausible wrong values and no error.
 
