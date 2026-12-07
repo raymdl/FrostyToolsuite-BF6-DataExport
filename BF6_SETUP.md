@@ -20,6 +20,15 @@ folder when the cache rebuilds, holds the real layout of every type. Reading raw
 against that file is the reliable route; this branch only gets the raw files and the
 still-readable XML out.
 
+Two scripts in the [BF6 Weapon Analyzer](https://github.com/raymdl/BF6-Weapon-Analyzer)
+repository cover that route:
+
+- [`scripts/frosty-collect-raw.ps1`](https://github.com/raymdl/BF6-Weapon-Analyzer/blob/main/scripts/frosty-collect-raw.ps1)
+  writes the raw EBX files for a list of asset routes, using this build's runtime folder.
+- [`scripts/frosty-ebx-decode.py`](https://github.com/raymdl/BF6-Weapon-Analyzer/blob/main/scripts/frosty-ebx-decode.py)
+  decodes a raw RIFF EBX file to JSON using only `SharedTypeDescriptors.ebx`, so it does
+  not depend on the SDK. Field and class names in its output are hashes, as in the XML.
+
 ## Build
 
 1. Install Visual Studio 2022 with .NET desktop development.
